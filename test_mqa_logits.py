@@ -10,6 +10,8 @@ import torch
 
 from fp8_mqa_logits_pr68633 import fp8_mqa_logits_triton, fp8_paged_mqa_logits_triton
 from int8_mqa_logits import int8_mqa_logits_triton, int8_paged_mqa_logits_triton
+from mqa_logits_triton import fp8_mqa_logits_triton as unified_prefill
+from mqa_logits_triton import fp8_paged_mqa_logits_triton as unified_paged
 from quant import build_paged_cache, logits_ref, quant_k_fp8, quant_k_int8, quant_q_fp8, quant_q_int8
 
 H, D = 64, 128  # DeepSeek-V3.2 indexer: 64 heads, head dim 128
@@ -18,6 +20,9 @@ DEV = "cuda"
 FORMATS = {
     "int8": (quant_q_int8, quant_k_int8, int8_mqa_logits_triton, int8_paged_mqa_logits_triton),
     "fp8": (quant_q_fp8, quant_k_fp8, fp8_mqa_logits_triton, fp8_paged_mqa_logits_triton),
+    # #68633's kernels with the INT8 cache option (the shape of the eventual PR)
+    "unified_int8": (quant_q_int8, quant_k_int8, unified_prefill, unified_paged),
+    "unified_fp8": (quant_q_fp8, quant_k_fp8, unified_prefill, unified_paged),
 }
 # #68633's kernels use a bf16 tl.dot, which Triton can't compile below sm_80 (no bf16 mma on Turing).
 NO_BF16_DOT = torch.cuda.get_device_capability() < (8, 0)
@@ -26,7 +31,7 @@ NO_BF16_DOT = torch.cuda.get_device_capability() < (8, 0)
 @pytest.fixture(autouse=True)
 def _skip_fp8_below_sm80(request):
     fmt = request.node.callspec.params.get("fmt") if hasattr(request.node, "callspec") else None
-    needs_fp8 = fmt == "fp8" or request.node.name == "test_int8_more_accurate_than_fp8_on_gaussian"
+    needs_fp8 = fmt in ("fp8", "unified_fp8") or request.node.name == "test_int8_more_accurate_than_fp8_on_gaussian"
     if needs_fp8 and NO_BF16_DOT:
         pytest.skip("FP8 baseline (#68633) needs sm_80+: bf16 tl.dot")
 
@@ -132,3 +137,26 @@ def test_int8_more_accurate_than_fp8_on_gaussian():
                    torch.full((M,), N, dtype=torch.int32, device=DEV), N)
         errs[fmt] = ((out.double() - exact).norm() / exact.norm()).item()
     assert errs["int8"] < errs["fp8"], errs
+
+
+@pytest.mark.parametrize("fp8", [False, True])
+def test_unified_matches_standalone(fp8):
+    """The merged kernel gives bitwise the same output as our INT8 kernel and as #68633's FP8 kernel."""
+    if fp8 and NO_BF16_DOT:
+        pytest.skip("needs sm_80+")
+    qq, qk, pre, paged = FORMATS["fp8" if fp8 else "int8"]
+    torch.manual_seed(3)
+    B, L = 4, 640
+    k8, ks = qk(torch.randn(B * L, D, device=DEV))
+    q8, w8 = qq(torch.randn(B, 2, H, D, device=DEV), torch.randn(B * 2, H, device=DEV))
+    cache, tables = build_paged_cache(list(k8.view(B, L, D)), list(ks.view(B, L)), 64)
+    ctx = torch.full((B,), L, dtype=torch.int32, device=DEV)
+    # only compare written columns: outputs are torch.empty and tiles past a row's length are skipped
+    cols = torch.arange(B * L, device=DEV)[None, :]
+    assert torch.equal(paged(q8, cache, w8, ctx, tables, L), unified_paged(q8, cache, w8, ctx, tables, L))
+    qf, wf = q8.reshape(B * 2, H, D), w8
+    ks0 = torch.zeros(B * 2, dtype=torch.int32, device=DEV)
+    ke = torch.randint(1, B * L, (B * 2,), dtype=torch.int32, device=DEV)
+    m = cols < ((ke + 63) // 64 * 64)[:, None]
+    a, b = pre(qf, (k8, ks), wf, ks0, ke, B * L), unified_prefill(qf, (k8, ks), wf, ks0, ke, B * L)
+    assert torch.equal(a[m], b[m])

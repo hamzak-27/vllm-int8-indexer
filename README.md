@@ -17,6 +17,7 @@ the same 132 bytes per token as INT8 and use INT8 tensor cores directly. Discuss
 ## Files
 | File | What it is |
 |---|---|
+| `mqa_logits_triton.py` | **The PR candidate:** #68633's kernels with an INT8 cache option (`KV_INT8`, chosen by `q.dtype == int8`), as the reviewer asked: one indexer path, +45/-12 lines. |
 | `int8_mqa_logits.py` | `int8_mqa_logits_triton` (prefill), `int8_paged_mqa_logits_triton` (decode). Same arguments, grid, tiles and page layout as #68633; int8 `tl.dot` -> int32. |
 | `fp8_mqa_logits_pr68633.py` | #68633's FP8 kernels, vendored unchanged (imports only) as the baseline. |
 | `quant.py` | INT8 / FP8-ue8m0 quantize helpers (q scale folded into head weights), paged-cache builders, float64 reference. |
@@ -24,10 +25,13 @@ the same 132 bytes per token as INT8 and use INT8 tensor cores directly. Discuss
 | `bench.py`, `bench_colab.ipynb` | Timing on V3.2 shapes (64 heads, dim 128), writes `results/bench_<gpu>.json`. |
 
 ## Status
-- INT8 kernels pass all tests on a GTX 1650 (sm_75). The FP8 baseline doesn't compile there: its bf16 `tl.dot`
-  needs sm_80+.
-- INT8 `tl.dot` is fast only on sm_80+. T4 / RTX 20 (sm_75) need a dp4a or `mma.m8n8k16` kernel; not done yet.
-- A100 benchmark: next.
+- All tests pass on a GTX 1650 (sm_75, INT8 only: #68633's bf16 `tl.dot` needs sm_80+). SM75 is out of scope
+  for the first version, per the reviewer.
+- **L4 (sm_89), first run** (`results/bench_NVIDIA_L4_v1.json`, standalone INT8 kernel vs #68633 with *native*
+  FP8 loads): prefill INT8 1.35-1.52x faster; decode with 1 query per request tied (1.00-1.03x, both
+  memory-bound at ~220 GB/s); decode with next_n = 2: 1.23x.
+- Next: A100 (emulated FP8, the real target) and L4 with `fp8_emul` (forced emulation); end-to-end eval on
+  real weights.
 
 ## Run
 ```

@@ -3,7 +3,8 @@
 # vllm/v1/attention/ops/mqa_logits_triton.py + the E4M3 helpers from
 # vllm/v1/attention/ops/common.py. Copyright contributors to the vLLM project.
 # Changes: vLLM imports replaced with plain torch/triton equivalents so the file runs
-# standalone. Kernel code is unchanged. Used only as the baseline for benchmarks/tests.
+# standalone; MQA_FORCE_EMULATE_FP8=1 forces the emulated path on sm_89+ (benchmarking).
+# Kernel code is unchanged. Used only as the baseline for benchmarks/tests.
 """Triton FP8 MQA logits kernels for DeepSeek Sparse Attention (DSA).
 
 Provides CUDA fallback implementations of `fp8_mqa_logits` (prefill) and
@@ -14,6 +15,8 @@ On compute capability < 8.9 (where Triton cannot emit native `fp8e4nv` PTX),
 FP8 E4M3FN bytes are decoded via integer bit manipulation to BF16 and reduced
 with BF16 tensor cores (`tl.dot(..., out_dtype=tl.float32)`).
 """
+
+import os
 
 import torch
 
@@ -44,6 +47,8 @@ def e4m3_uint8_to_f32(code):
 
 
 def _should_emulate_fp8() -> bool:
+    if os.environ.get("MQA_FORCE_EMULATE_FP8") == "1":
+        return True
     return torch.cuda.get_device_capability() < (8, 9)
 
 
