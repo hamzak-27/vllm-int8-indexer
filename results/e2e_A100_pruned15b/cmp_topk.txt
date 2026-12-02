@@ -1,0 +1,18 @@
+fp8 vs int8, top-2048: fraction of selected tokens that differ
+  L=  8192 w=0 model.layers.0.self_attn.attn: mean 0.51%  max 1.22%
+  L=  8192 w=0 model.layers.1.self_attn.attn: mean 1.80%  max 3.61%
+  L=  8192 w=0 model.layers.2.self_attn.attn: mean 1.45%  max 2.59%
+  L=  8192 w=0 model.layers.3.self_attn.attn: mean 1.07%  max 2.00%
+  L=  8192 w=1 model.layers.0.self_attn.attn: mean 0.53%  max 1.17%
+  L=  8192 w=1 model.layers.1.self_attn.attn: mean 1.60%  max 3.17%
+  L=  8192 w=1 model.layers.2.self_attn.attn: mean 1.50%  max 2.49%
+  L=  8192 w=1 model.layers.3.self_attn.attn: mean 1.03%  max 2.29%
+  L= 16384 w=0 model.layers.0.self_attn.attn: mean 0.64%  max 1.51%
+  L= 16384 w=0 model.layers.1.self_attn.attn: mean 2.64%  max 4.69%
+  L= 16384 w=0 model.layers.2.self_attn.attn: mean 1.63%  max 2.54%
+  L= 16384 w=0 model.layers.3.self_attn.attn: mean 1.20%  max 2.20%
+  L= 16384 w=1 model.layers.0.self_attn.attn: mean 0.69%  max 1.76%
+  L= 16384 w=1 model.layers.1.self_attn.attn: mean 2.69%  max 4.64%
+  L= 16384 w=1 model.layers.2.self_attn.attn: mean 1.59%  max 2.49%
+  L= 16384 w=1 model.layers.3.self_attn.attn: mean 1.22%  max 2.20%
+overall mean 1.36%
